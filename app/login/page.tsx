@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useTransition } from 'react'
+import { Suspense, useState, useTransition } from 'react'
 import Script from 'next/script'
 import { useSearchParams } from 'next/navigation'
 import { sendMagicLink } from '@/app/actions'
@@ -8,6 +8,14 @@ import { sendMagicLink } from '@/app/actions'
 const SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY!
 
 export default function LoginPage() {
+  return (
+    <Suspense fallback={null}>
+      <LoginForm />
+    </Suspense>
+  )
+}
+
+function LoginForm() {
   const search = useSearchParams()
   const initialError =
     search.get('error') === 'invalid_link' ? '登录链接已失效，请重新发送' : null
