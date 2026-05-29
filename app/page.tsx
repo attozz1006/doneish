@@ -1,65 +1,126 @@
-import Image from "next/image";
+import { redirect } from 'next/navigation'
+import { createClient } from '@/lib/supabase/server'
+import { parseFilter, filterTodos, type Todo } from '@/lib/filter'
+import { addTodo, toggleTodo, deleteTodo, logout } from '@/app/actions'
 
-export default function Home() {
+export default async function Home({
+  searchParams,
+}: {
+  searchParams: Promise<{ filter?: string }>
+}) {
+  const { filter: rawFilter } = await searchParams
+  const filter = parseFilter(rawFilter)
+
+  const supabase = await createClient()
+  const {
+    data: { user },
+  } = await supabase.auth.getUser()
+  if (!user) redirect('/login')
+
+  const { data } = await supabase
+    .from('todos')
+    .select('id, text, completed_at, created_at')
+    .order('created_at', { ascending: false })
+
+  const todos = (data ?? []) as Todo[]
+  const visible = filterTodos(todos, filter)
+  const activeCount = todos.filter((t) => !t.completed_at).length
+  const doneCount = todos.length - activeCount
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
+    <main className="mx-auto max-w-xl px-4 py-8">
+      <header className="mb-6 flex items-center justify-between">
+        <h1 className="text-2xl font-semibold">Doneish</h1>
+        <form action={logout}>
+          <button className="text-xs text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100">
+            {user.email} · 退出
+          </button>
+        </form>
+      </header>
+
+      <nav className="mb-4 flex gap-2 text-xs">
+        <FilterTab current={filter} value="all"    label={`全部 (${todos.length})`} />
+        <FilterTab current={filter} value="active" label={`未完成 (${activeCount})`} />
+        <FilterTab current={filter} value="done"   label={`已完成 (${doneCount})`} />
+      </nav>
+
+      <form action={addTodo} className="mb-4">
+        <input
+          name="text"
+          required
+          maxLength={500}
+          placeholder="添加新任务，回车确认…"
+          className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900"
         />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
+      </form>
+
+      <ul className="flex flex-col gap-1">
+        {visible.length === 0 && (
+          <li className="py-6 text-center text-sm text-neutral-500">
+            {filter === 'done' ? '还没完成的任务' : '空空如也'}
+          </li>
+        )}
+        {visible.map((t) => {
+          const done = t.completed_at !== null
+          return (
+            <li
+              key={t.id}
+              className="flex items-center justify-between rounded-lg border border-neutral-200 bg-white px-3 py-2 dark:border-neutral-800 dark:bg-neutral-900"
             >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
-    </div>
-  );
+              <form action={toggleTodo} className="flex flex-1 items-center gap-2">
+                <input type="hidden" name="id" value={t.id} />
+                <input type="hidden" name="done" value={done ? '1' : '0'} />
+                <button
+                  type="submit"
+                  aria-label={done ? '标为未完成' : '标为完成'}
+                  className="text-sm"
+                >
+                  {done ? '☑' : '☐'}
+                </button>
+                <span className={`text-sm ${done ? 'text-neutral-400 line-through' : ''}`}>
+                  {t.text}
+                </span>
+              </form>
+              <form action={deleteTodo}>
+                <input type="hidden" name="id" value={t.id} />
+                <button
+                  type="submit"
+                  aria-label="删除"
+                  className="text-xs text-neutral-400 hover:text-red-500"
+                >
+                  ✕
+                </button>
+              </form>
+            </li>
+          )
+        })}
+      </ul>
+    </main>
+  )
+}
+
+function FilterTab({
+  current,
+  value,
+  label,
+}: {
+  current: string
+  value: string
+  label: string
+}) {
+  const active = current === value
+  const href = value === 'all' ? '/' : `/?filter=${value}`
+  return (
+    <a
+      href={href}
+      className={
+        'rounded-full px-3 py-1 ' +
+        (active
+          ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900'
+          : 'border border-neutral-300 text-neutral-600 dark:border-neutral-700 dark:text-neutral-400')
+      }
+    >
+      {label}
+    </a>
+  )
 }
